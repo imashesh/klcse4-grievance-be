@@ -23,8 +23,22 @@ public class DataSeeder implements CommandLineRunner {
     @Autowired
     private AppUserRepository userRepo;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate transaction;
+
     @Override
     public void run(String... args) throws Exception {
+        transaction.executeWithoutResult(status -> {
+            String id = "2500030123";
+            int history = jdbc.update("DELETE h FROM grievance_history h JOIN grievances g ON h.grievance_id = g.id WHERE g.student_id = ?", id);
+            int grievances = jdbc.update("DELETE FROM grievances WHERE student_id = ?", id);
+            int users = jdbc.update("DELETE FROM app_users WHERE login_id = ? AND LOWER(role) = 'student'", id);
+            Long remaining = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM app_users WHERE login_id = ? AND LOWER(role) = 'student') + (SELECT COUNT(*) FROM grievances WHERE student_id = ?)", Long.class, id, id);
+            if (remaining == null || remaining != 0) throw new IllegalStateException("Student removal verification failed");
+            System.out.println("[StudentRemoval] users=" + users + ", grievances=" + grievances + ", history=" + history + ", remaining=" + remaining);
+        });
         if (userRepo.count() > 0) {
             System.out.println("[DataSeeder] Database already has users — skipping seed.");
             return;

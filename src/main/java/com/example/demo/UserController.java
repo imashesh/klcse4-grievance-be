@@ -15,7 +15,7 @@ public class UserController {
     @Autowired private AuthSessions sessions;
     private boolean admin(String header) {
         var s = sessions.authenticate(header);
-        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent();
+        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent() && userRepo.findByLoginIdIgnoreCaseAndRole("4868","deputy_hod").isPresent();
     }
 
     // ---- Get users by role ----

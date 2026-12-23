@@ -12,16 +12,23 @@ public class UserController {
 
     @Autowired
     private AppUserRepository userRepo;
+    @Autowired private AuthSessions sessions;
+    private boolean admin(String header) {
+        var s = sessions.authenticate(header);
+        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent();
+    }
 
     // ---- Get users by role ----
     @GetMapping
-    public ResponseEntity<?> getByRole(@RequestParam String role) {
+    public ResponseEntity<?> getByRole(@RequestHeader(value="Authorization",required=false) String header, @RequestParam String role) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         return ResponseEntity.ok(userRepo.findByRole(role));
     }
 
     // ---- Add single user (admin) ----
     @PostMapping
-    public ResponseEntity<?> addUser(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> addUser(@RequestHeader(value="Authorization",required=false) String header, @RequestBody Map<String, String> body) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         String loginId = body.get("loginId");
         String name = body.get("name");
         String role = body.get("role");
@@ -42,7 +49,8 @@ public class UserController {
 
     // ---- Update user (admin) ----
     @PutMapping("/{id}")
-    public ResponseEntity<?> updateUser(@PathVariable Long id, @RequestBody Map<String, String> body) {
+    public ResponseEntity<?> updateUser(@RequestHeader(value="Authorization",required=false) String header, @PathVariable Long id, @RequestBody Map<String, String> body) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         Optional<AppUser> opt = userRepo.findById(id);
         if (opt.isEmpty()) {
             return ResponseEntity.notFound().build();
@@ -71,7 +79,8 @@ public class UserController {
 
     // ---- Delete user (admin) ----
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteUser(@PathVariable Long id) {
+    public ResponseEntity<?> deleteUser(@RequestHeader(value="Authorization",required=false) String header, @PathVariable Long id) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         Optional<AppUser> opt = userRepo.findById(id);
         if (opt.isEmpty()) {
             return ResponseEntity.notFound().build();
@@ -84,7 +93,8 @@ public class UserController {
 
     // ---- Bulk add users (admin) ----
     @PostMapping("/bulk")
-    public ResponseEntity<?> bulkAdd(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> bulkAdd(@RequestHeader(value="Authorization",required=false) String header, @RequestBody Map<String, Object> body) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         String role = (String) body.get("role");
         @SuppressWarnings("unchecked")
         List<List<String>> rows = (List<List<String>>) body.get("rows");
@@ -129,7 +139,8 @@ public class UserController {
 
     // ---- Stats ----
     @GetMapping("/stats")
-    public ResponseEntity<?> stats() {
+    public ResponseEntity<?> stats(@RequestHeader(value="Authorization",required=false) String header) {
+        if (!admin(header)) return ResponseEntity.status(403).body(Map.of("error","Admin access required."));
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("student", userRepo.countByRole("student"));
         s.put("faculty", userRepo.countByRole("faculty"));

@@ -17,7 +17,7 @@ public class AuthController {
     public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
         String loginId = body.get("loginId");
         String password = body.get("password");
-        if (loginId == null || password == null) {
+        if (loginId == null || loginId.isBlank() || password == null || password.isBlank()) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "loginId and password are required."));
         }
@@ -28,11 +28,11 @@ public class AuthController {
         // registered accounts authenticates successfully.
         List<AppUser> matches = userRepo.findByLoginIdIgnoreCase(loginId.trim());
         AppUser user = matches.stream()
-                .filter(u -> u.getPassword().equals(password))
+                .filter(u -> Objects.equals(u.getPassword(), password))
                 .filter(u -> "deputy_hod".equalsIgnoreCase(u.getRole()))
                 .findFirst()
                 .orElseGet(() -> matches.stream()
-                        .filter(u -> u.getPassword().equals(password))
+                        .filter(u -> Objects.equals(u.getPassword(), password))
                         .findFirst().orElse(null));
 
         if (user == null) {

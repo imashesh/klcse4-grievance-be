@@ -118,6 +118,8 @@ public class GrievanceController {
             @RequestParam(required = false) String categories,
             @RequestParam(required = false) String facultyId
     ) {
+        AppUser coordinator = "coordinator".equals(role) ? userRepo.findByLoginIdIgnoreCaseAndRole(userId, "coordinator").orElse(null) : null;
+        if ("coordinator".equals(role) && (coordinator == null || coordinator.getBatch() == null || !Set.of("Y23", "Y24", "Y25").contains(coordinator.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Invalid coordinator assignment."));
         List<Grievance> all = grievanceRepo.findAllByOrderByCreatedAtDesc();
         List<Grievance> result = new ArrayList<>();
 
@@ -126,7 +128,7 @@ public class GrievanceController {
             if ("faculty".equals(role)) {
                 inScope = userId.equals(g.getFacultyId());
             } else if ("coordinator".equals(role)) {
-                inScope = batch != null && batch.equals(g.getBatch());
+                inScope = coordinator.getBatch().equals(g.getBatch());
             } else if ("deputy_hod".equals(role) || "hod".equals(role)) {
                 inScope = true;
             }

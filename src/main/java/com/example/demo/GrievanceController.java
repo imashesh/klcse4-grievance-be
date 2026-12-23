@@ -120,6 +120,8 @@ public class GrievanceController {
     ) {
         AppUser coordinator = "coordinator".equals(role) ? userRepo.findByLoginIdIgnoreCaseAndRole(userId, "coordinator").orElse(null) : null;
         if ("coordinator".equals(role) && (coordinator == null || coordinator.getBatch() == null || !Set.of("Y23", "Y24", "Y25").contains(coordinator.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Invalid coordinator assignment."));
+        AppUser deputy = "deputy_hod".equals(role) ? userRepo.findByLoginIdIgnoreCaseAndRole(userId, "deputy_hod").orElse(null) : null;
+        if ("deputy_hod".equals(role) && deputy == null) return ResponseEntity.status(403).body(Map.of("error", "Invalid deputy assignment."));
         List<Grievance> all = grievanceRepo.findAllByOrderByCreatedAtDesc();
         List<Grievance> result = new ArrayList<>();
 
@@ -129,7 +131,9 @@ public class GrievanceController {
                 inScope = userId.equals(g.getFacultyId());
             } else if ("coordinator".equals(role)) {
                 inScope = coordinator.getBatch().equals(g.getBatch());
-            } else if ("deputy_hod".equals(role) || "hod".equals(role)) {
+            } else if ("deputy_hod".equals(role)) {
+                inScope = deputyCategory(deputy, g) || Objects.equals(deputy.getLoginId(), g.getFacultyId());
+            } else if ("hod".equals(role)) {
                 inScope = true;
             }
             if (inScope) result.add(g);
@@ -158,6 +162,7 @@ public class GrievanceController {
         if (!Set.of("approved", "resolved").contains(action == null ? "" : action) || remarks == null || remarks.isBlank() || ("hod".equals(actorRole) && "approved".equals(action))) return ResponseEntity.badRequest().body(Map.of("error", "Invalid decision or missing remarks."));
         AppUser reviewer = actorId == null ? null : userRepo.findByLoginIdIgnoreCaseAndRole(actorId, actorRole).orElse(null);
         if (reviewer == null || ("faculty".equals(actorRole) && !Objects.equals(reviewer.getLoginId(), g.getFacultyId())) || ("coordinator".equals(actorRole) && !Objects.equals(reviewer.getBatch(), g.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Outside reviewer scope."));
+        if ("deputy_hod".equals(actorRole) && !deputyCategory(reviewer, g)) return ResponseEntity.status(403).body(Map.of("error", "Outside assigned category."));
         actorName = reviewer.getName();
         GrievanceHistory entry = new GrievanceHistory();
         entry.setGrievance(g);
@@ -288,6 +293,10 @@ public class GrievanceController {
         s.put("resolved", grievanceRepo.countByStatus("Resolved"));
         s.put("rejected", grievanceRepo.countByStatus("Rejected"));
         return ResponseEntity.ok(s);
+    }
+
+    private boolean deputyCategory(AppUser deputy, Grievance g) {
+        return deputy != null && deputy.getCategories() != null && g.getCategory() != null && Arrays.stream(deputy.getCategories().split(",")).map(String::trim).anyMatch(c -> c.equalsIgnoreCase(g.getCategory().trim()));
     }
 
     private String nextStage(String stage) {

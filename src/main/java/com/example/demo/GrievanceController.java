@@ -162,6 +162,7 @@ public class GrievanceController {
         if (!Set.of("approved", "resolved").contains(action == null ? "" : action) || remarks == null || remarks.isBlank() || ("hod".equals(actorRole) && "approved".equals(action))) return ResponseEntity.badRequest().body(Map.of("error", "Invalid decision or missing remarks."));
         AppUser reviewer = actorId == null ? null : userRepo.findByLoginIdIgnoreCaseAndRole(actorId, actorRole).orElse(null);
         if (reviewer == null || ("faculty".equals(actorRole) && !Objects.equals(reviewer.getLoginId(), g.getFacultyId())) || ("coordinator".equals(actorRole) && !Objects.equals(reviewer.getBatch(), g.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Outside reviewer scope."));
+        if ("faculty".equals(actorRole) && "approved".equals(action) && userRepo.findByLoginIdIgnoreCaseAndRole(actorId, "hod").isPresent()) return ResponseEntity.badRequest().body(Map.of("error", "HOD may only resolve own counselling grievances."));
         if ("deputy_hod".equals(actorRole) && !deputyCategory(reviewer, g)) return ResponseEntity.status(403).body(Map.of("error", "Outside assigned category."));
         actorName = reviewer.getName();
         GrievanceHistory entry = new GrievanceHistory();
@@ -183,6 +184,22 @@ public class GrievanceController {
             g.setStatus("Resolved");
         } else { // approved
             String ns = nextStage(g.getCurrentStage());
+            if ("faculty".equals(actorRole)) {
+                AppUser coordinator = userRepo.findByLoginIdIgnoreCaseAndRole(actorId, "coordinator").orElse(null);
+                if (coordinator != null && Objects.equals(coordinator.getBatch(), g.getBatch())) {
+                    GrievanceHistory second = new GrievanceHistory();
+                    second.setGrievance(g);
+                    second.setStage("coordinator");
+                    second.setActorId(actorId);
+                    second.setActorName(coordinator.getName());
+                    second.setActorRole("coordinator");
+                    second.setAction("approved");
+                    second.setRemarks(remarks);
+                    second.setTimestamp(System.currentTimeMillis());
+                    g.getHistory().add(second);
+                    ns = "deputy_hod";
+                }
+            }
             g.setCurrentStage(ns);
             g.setStatus("closed".equals(ns) ? "Resolved" : "Pending");
         }

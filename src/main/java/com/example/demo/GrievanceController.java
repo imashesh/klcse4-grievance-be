@@ -178,12 +178,13 @@ public class GrievanceController {
         String actorName = body.get("actorName");
         String actorRole = body.get("actorRole");
         if (actorRole == null || !s.loginId().equals(actorId)) return denied();
-        boolean ownCounselling = "faculty".equals(actorRole) && Set.of("coordinator","deputy_hod","hod").contains(s.role()) && Objects.equals(s.loginId(),g.getFacultyId());
+        boolean ownCounselling = "faculty".equals(actorRole) && (Set.of("coordinator","deputy_hod","hod").contains(s.role()) || admin(s)) && Objects.equals(s.loginId(),g.getFacultyId());
         if (!role(s,actorRole) && !ownCounselling) return denied();
 
         if (!"Pending".equals(g.getStatus()) || !Objects.equals(actorRole, g.getCurrentStage())) return ResponseEntity.status(409).body(Map.of("error", "Grievance is not awaiting this stage."));
         if (!Set.of("approved", "resolved").contains(action == null ? "" : action) || remarks == null || remarks.isBlank() || ("hod".equals(actorRole) && "approved".equals(action))) return ResponseEntity.badRequest().body(Map.of("error", "Invalid decision or missing remarks."));
         AppUser reviewer = actorId == null ? null : userRepo.findByLoginIdIgnoreCaseAndRole(actorId, actorRole).orElse(null);
+        if (reviewer == null && ownCounselling) reviewer = userRepo.findByLoginIdIgnoreCaseAndRole(s.loginId(),s.role()).orElse(null);
         if (reviewer == null || ("faculty".equals(actorRole) && !Objects.equals(reviewer.getLoginId(), g.getFacultyId())) || ("coordinator".equals(actorRole) && !Objects.equals(reviewer.getBatch(), g.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Outside reviewer scope."));
         if ("faculty".equals(actorRole) && "approved".equals(action) && userRepo.findByLoginIdIgnoreCaseAndRole(actorId, "hod").isPresent()) return ResponseEntity.badRequest().body(Map.of("error", "HOD may only resolve own counselling grievances."));
         if ("deputy_hod".equals(actorRole) && !deputyCategory(reviewer, g)) return ResponseEntity.status(403).body(Map.of("error", "Outside assigned category."));

@@ -22,6 +22,15 @@ public class GrievanceController {
 
     @Autowired
     private AppUserRepository userRepo;
+    @Autowired private AuthSessions sessions;
+    private AuthSessions.Session session(String header) { return sessions.authenticate(header); }
+    private boolean admin(AuthSessions.Session s) {
+        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent();
+    }
+    private boolean role(AuthSessions.Session s, String role) {
+        return s != null && (role.equals(s.role()) || ("deputy_hod".equals(role) && admin(s))) && userRepo.findByLoginIdIgnoreCaseAndRole(s.loginId(),role).isPresent();
+    }
+    private ResponseEntity<?> denied() { return ResponseEntity.status(403).body(Map.of("error","Access denied.")); }
 
     @Autowired
     private GrievanceDeletionAuditRepository deletionAuditRepo;
@@ -43,11 +52,14 @@ public class GrievanceController {
 
     // ---- Create grievance ----
     @PostMapping
-    public ResponseEntity<?> create(@RequestBody Map<String, Object> body) {
-        String studentLoginId = (String) body.get("studentId");
-        String studentName = (String) body.get("studentName");
-        String batch = (String) body.get("batch");
-        String facultyId = (String) body.get("facultyId");
+    public ResponseEntity<?> create(@RequestHeader(value="Authorization",required=false) String header, @RequestBody Map<String, Object> body) {
+        var s = session(header);
+        if (!role(s,"student")) return denied();
+        AppUser student = userRepo.findByLoginIdIgnoreCaseAndRole(s.loginId(),"student").orElseThrow();
+        String studentLoginId = student.getLoginId();
+        String studentName = student.getName();
+        String batch = student.getBatch();
+        String facultyId = student.getFacultyId();
         String type = (String) body.get("type");
         String typeLabel = (String) body.get("typeLabel");
         String category = (String) body.get("category");
@@ -98,19 +110,23 @@ public class GrievanceController {
 
     // ---- Get grievances for a student ----
     @GetMapping("/student/{studentId}")
-    public ResponseEntity<?> getByStudent(@PathVariable String studentId) {
+    public ResponseEntity<?> getByStudent(@RequestHeader(value="Authorization",required=false) String header, @PathVariable String studentId) {
+        var s = session(header);
+        if (!role(s,"student") || !s.loginId().equals(studentId)) return denied();
         return ResponseEntity.ok(grievanceRepo.findByStudentIdOrderByCreatedAtDesc(studentId));
     }
 
     // ---- Get all grievances (admin full register) ----
     @GetMapping
-    public ResponseEntity<?> getAll() {
+    public ResponseEntity<?> getAll(@RequestHeader(value="Authorization",required=false) String header) {
+        if (!admin(session(header))) return denied();
         return ResponseEntity.ok(grievanceRepo.findAllByOrderByCreatedAtDesc());
     }
 
     // ---- Get grievances for approver queue ----
     @GetMapping("/queue")
     public ResponseEntity<?> getQueue(
+            @RequestHeader(value="Authorization",required=false) String header,
             @RequestParam String stage,
             @RequestParam String role,
             @RequestParam String userId,
@@ -118,6 +134,8 @@ public class GrievanceController {
             @RequestParam(required = false) String categories,
             @RequestParam(required = false) String facultyId
     ) {
+        var s = session(header);
+        if (!Set.of("faculty","coordinator","deputy_hod","hod").contains(role) || !role(s,role) || !s.loginId().equals(userId)) return denied();
         AppUser coordinator = "coordinator".equals(role) ? userRepo.findByLoginIdIgnoreCaseAndRole(userId, "coordinator").orElse(null) : null;
         if ("coordinator".equals(role) && (coordinator == null || coordinator.getBatch() == null || !Set.of("Y23", "Y24", "Y25").contains(coordinator.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Invalid coordinator assignment."));
         AppUser deputy = "deputy_hod".equals(role) ? userRepo.findByLoginIdIgnoreCaseAndRole(userId, "deputy_hod").orElse(null) : null;
@@ -145,7 +163,9 @@ public class GrievanceController {
     // ---- Act on a grievance (approve/reject/resolve) ----
     @Transactional
     @PutMapping("/{id}/action")
-    public ResponseEntity<?> act(@PathVariable String id, @RequestBody Map<String, String> body) {
+    public ResponseEntity<?> act(@RequestHeader(value="Authorization",required=false) String header, @PathVariable String id, @RequestBody Map<String, String> body) {
+        var s = session(header);
+        if (s == null) return denied();
         Optional<Grievance> opt = grievanceRepo.findByIdForDeletion(id);
         if (opt.isEmpty()) {
             return ResponseEntity.notFound().build();
@@ -157,6 +177,9 @@ public class GrievanceController {
         String actorId = body.get("actorId");
         String actorName = body.get("actorName");
         String actorRole = body.get("actorRole");
+        if (actorRole == null || !s.loginId().equals(actorId)) return denied();
+        boolean ownCounselling = "faculty".equals(actorRole) && Set.of("coordinator","deputy_hod","hod").contains(s.role()) && Objects.equals(s.loginId(),g.getFacultyId());
+        if (!role(s,actorRole) && !ownCounselling) return denied();
 
         if (!"Pending".equals(g.getStatus()) || !Objects.equals(actorRole, g.getCurrentStage())) return ResponseEntity.status(409).body(Map.of("error", "Grievance is not awaiting this stage."));
         if (!Set.of("approved", "resolved").contains(action == null ? "" : action) || remarks == null || remarks.isBlank() || ("hod".equals(actorRole) && "approved".equals(action))) return ResponseEntity.badRequest().body(Map.of("error", "Invalid decision or missing remarks."));
@@ -216,8 +239,9 @@ public class GrievanceController {
      */
     @DeleteMapping("/{id}")
     @Transactional
-    public ResponseEntity<?> permanentlyDelete(@PathVariable String id,
+    public ResponseEntity<?> permanentlyDelete(@RequestHeader(value="Authorization",required=false) String header, @PathVariable String id,
                                                @RequestBody Map<String, String> body) {
+        if (!admin(session(header))) return denied();
         if (!adminDeletionEnabled || adminDeletionSecurityKey == null
                 || adminDeletionSecurityKey.length() < 24) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
@@ -304,7 +328,8 @@ public class GrievanceController {
 
     // ---- Stats ----
     @GetMapping("/stats")
-    public ResponseEntity<?> stats() {
+    public ResponseEntity<?> stats(@RequestHeader(value="Authorization",required=false) String header) {
+        if (!admin(session(header))) return denied();
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("total", grievanceRepo.count());
         s.put("pending", grievanceRepo.countByStatus("Pending"));

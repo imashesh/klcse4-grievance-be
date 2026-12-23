@@ -43,6 +43,19 @@ public class AuthController {
                     .body(Map.of("error", "Invalid login ID or password."));
         }
 
+        return ResponseEntity.ok(profile(user, sessions.issue(user.getLoginId(), user.getRole())));
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<?> me(@RequestHeader(value="Authorization", required=false) String authorization) {
+        AuthSessions.Session session = sessions.authenticate(authorization);
+        if (session == null) return ResponseEntity.status(401).body(Map.of("error","Session expired. Please sign in again."));
+        return userRepo.findByLoginIdIgnoreCaseAndRole(session.loginId(), session.role())
+                .<ResponseEntity<?>>map(user -> ResponseEntity.ok(profile(user, authorization.substring(7).trim())))
+                .orElseGet(() -> ResponseEntity.status(401).body(Map.of("error","Account no longer available.")));
+    }
+
+    private Map<String,Object> profile(AppUser user, String token) {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("id", user.getId());
         response.put("loginId", user.getLoginId());
@@ -75,8 +88,8 @@ public class AuthController {
                     });
         }
 
-        response.put("accessToken", sessions.issue(user.getLoginId(), user.getRole()));
-        return ResponseEntity.ok(response);
+        response.put("accessToken", token);
+        return response;
     }
     @PostMapping("/logout")
     public ResponseEntity<?> logout(@RequestHeader(value="Authorization", required=false) String authorization) {

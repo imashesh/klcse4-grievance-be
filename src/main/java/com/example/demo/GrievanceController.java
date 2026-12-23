@@ -25,7 +25,7 @@ public class GrievanceController {
     @Autowired private AuthSessions sessions;
     private AuthSessions.Session session(String header) { return sessions.authenticate(header); }
     private boolean admin(AuthSessions.Session s) {
-        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent();
+        return s != null && "4868".equals(s.loginId()) && Set.of("admin","deputy_hod").contains(s.role()) && userRepo.findByLoginIdIgnoreCaseAndRole("4868","admin").isPresent() && userRepo.findByLoginIdIgnoreCaseAndRole("4868","deputy_hod").isPresent();
     }
     private boolean role(AuthSessions.Session s, String role) {
         return s != null && (role.equals(s.role()) || ("deputy_hod".equals(role) && admin(s))) && userRepo.findByLoginIdIgnoreCaseAndRole(s.loginId(),role).isPresent();
@@ -61,11 +61,14 @@ public class GrievanceController {
         String batch = student.getBatch();
         String facultyId = student.getFacultyId();
         String type = (String) body.get("type");
-        String typeLabel = (String) body.get("typeLabel");
-        String category = (String) body.get("category");
+        if (type == null || !Set.of("REG","TT","FDB","INF","EXM","CERT","CRT","GRD").contains(type)) return ResponseEntity.badRequest().body(Map.of("error","Invalid grievance type."));
+        String typeLabel = Map.of("REG","Registration Issue","TT","Time Table Issue","FDB","Course Feedback Issue","INF","Classroom/Lab Infrastructure Issue","EXM","Examinations & Evaluation","CERT","Certification Course Issue","CRT","CRT Training Feedback Issue","GRD","Gradesheet Issue").get(type);
+        String category = switch(type) { case "INF","GRD" -> "Student Affairs"; case "CRT" -> "Placements"; default -> "Academics"; };
         String description = (String) body.get("description");
         String attachmentName = (String) body.get("attachmentName");
         String attachmentData = (String) body.get("attachmentData");
+        if (description == null || description.isBlank()) return ResponseEntity.badRequest().body(Map.of("error","Description is required."));
+        if (attachmentData != null && attachmentData.length() > 4200000) return ResponseEntity.badRequest().body(Map.of("error","Attachment exceeds 3 MB."));
 
         int year = java.time.Year.now().getValue();
         String counterKey = type + "-" + year;

@@ -35,7 +35,7 @@ public class AuthController {
                         .filter(u -> Objects.equals(u.getPassword(), password))
                         .findFirst().orElse(null));
 
-        if (user == null) {
+        if (user == null || ("admin".equalsIgnoreCase(user.getRole()) && !"4868".equals(user.getLoginId()))) {
             return ResponseEntity.status(401)
                     .body(Map.of("error", "Invalid login ID or password."));
         }
@@ -53,7 +53,7 @@ public class AuthController {
                     || "deputy_hod".equalsIgnoreCase(user.getRole()))
                 && userRepo.findByLoginIdIgnoreCaseAndRole("4868", "admin").isPresent()
                 && userRepo.findByLoginIdIgnoreCaseAndRole("4868", "deputy_hod").isPresent();
-        response.put("adminAccess", dualRole4868 || "admin".equalsIgnoreCase(user.getRole()));
+        response.put("adminAccess", dualRole4868);
 
 
         // An authenticated administrator may also use their own Deputy HOD

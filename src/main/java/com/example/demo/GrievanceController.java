@@ -127,16 +127,7 @@ public class GrievanceController {
                 inScope = userId.equals(g.getFacultyId());
             } else if ("coordinator".equals(role)) {
                 inScope = batch != null && batch.equals(g.getBatch());
-            } else if ("deputy_hod".equals(role)) {
-                if (categories != null) {
-                    for (String cat : categories.split(",")) {
-                        if (cat.trim().equals(g.getCategory())) {
-                            inScope = true;
-                            break;
-                        }
-                    }
-                }
-            } else if ("hod".equals(role)) {
+            } else if ("deputy_hod".equals(role) || "hod".equals(role)) {
                 inScope = true;
             }
             if (inScope) result.add(g);
@@ -146,9 +137,10 @@ public class GrievanceController {
     }
 
     // ---- Act on a grievance (approve/reject/resolve) ----
+    @Transactional
     @PutMapping("/{id}/action")
     public ResponseEntity<?> act(@PathVariable String id, @RequestBody Map<String, String> body) {
-        Optional<Grievance> opt = grievanceRepo.findById(id);
+        Optional<Grievance> opt = grievanceRepo.findByIdForDeletion(id);
         if (opt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -160,6 +152,11 @@ public class GrievanceController {
         String actorName = body.get("actorName");
         String actorRole = body.get("actorRole");
 
+        if (!"Pending".equals(g.getStatus()) || !Objects.equals(actorRole, g.getCurrentStage())) return ResponseEntity.status(409).body(Map.of("error", "Grievance is not awaiting this stage."));
+        if (!Set.of("approved", "resolved").contains(action == null ? "" : action) || remarks == null || remarks.isBlank() || ("hod".equals(actorRole) && "approved".equals(action))) return ResponseEntity.badRequest().body(Map.of("error", "Invalid decision or missing remarks."));
+        AppUser reviewer = actorId == null ? null : userRepo.findByLoginIdIgnoreCaseAndRole(actorId, actorRole).orElse(null);
+        if (reviewer == null || ("faculty".equals(actorRole) && !Objects.equals(reviewer.getLoginId(), g.getFacultyId())) || ("coordinator".equals(actorRole) && !Objects.equals(reviewer.getBatch(), g.getBatch()))) return ResponseEntity.status(403).body(Map.of("error", "Outside reviewer scope."));
+        actorName = reviewer.getName();
         GrievanceHistory entry = new GrievanceHistory();
         entry.setGrievance(g);
         entry.setStage(g.getCurrentStage());

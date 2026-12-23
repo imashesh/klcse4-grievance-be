@@ -39,26 +39,23 @@ public class DataSeeder implements CommandLineRunner {
             if (remaining == null || remaining != 0) throw new IllegalStateException("Student removal verification failed");
             System.out.println("[StudentRemoval] users=" + users + ", grievances=" + grievances + ", history=" + history + ", remaining=" + remaining);
         });
-        if (userRepo.count() > 0) {
-            System.out.println("[DataSeeder] Database already has users — skipping seed.");
-            return;
-        }
+        boolean empty = userRepo.count() == 0;
 
         System.out.println("[DataSeeder] Seeding users...");
 
         // 1. Admin users
-        seedFromJson("seed/admin_users.json");
+        seedFromJson("seed/admin_users.json", empty);
 
         // 2. Faculty users
-        seedFromJson("seed/faculty_users.json");
+        seedFromJson("seed/faculty_users.json", empty);
 
         // 3. Student users
-        seedFromJson("seed/student_users.json");
+        seedFromJson("seed/student_users.json", empty);
 
         System.out.println("[DataSeeder] Done. Total users: " + userRepo.count());
     }
 
-    private void seedFromJson(String path) throws Exception {
+    private void seedFromJson(String path, boolean empty) throws Exception {
         InputStream is = new ClassPathResource(path).getInputStream();
         BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder();
@@ -69,8 +66,10 @@ public class DataSeeder implements CommandLineRunner {
         reader.close();
 
         List<AppUser> users = parseJsonArray(sb.toString());
-        userRepo.saveAll(users);
-        System.out.println("[DataSeeder] Loaded " + users.size() + " from " + path);
+        users.removeIf(u -> "2500030123".equals(u.getLoginId()) && "student".equalsIgnoreCase(u.getRole()));
+        if (empty) userRepo.saveAll(users);
+        long missing = users.stream().filter(u -> userRepo.findByLoginIdIgnoreCaseAndRole(u.getLoginId(), u.getRole()).isEmpty()).count();
+        System.out.println("[LoginAudit] " + path + " expected=" + users.size() + " missing=" + missing + " existing=" + (users.size() - missing));
     }
 
     /**

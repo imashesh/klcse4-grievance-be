@@ -67,7 +67,42 @@ public class DataSeeder implements CommandLineRunner {
 
         List<AppUser> users = parseJsonArray(sb.toString());
         users.removeIf(u -> "2500030123".equals(u.getLoginId()) && "student".equalsIgnoreCase(u.getRole()));
-        if (empty) userRepo.saveAll(users);
+        if (path.endsWith("student_users.json")) {
+            transaction.executeWithoutResult(status -> {
+                java.util.Map<String, AppUser> existing = new java.util.HashMap<>();
+                for (AppUser u : userRepo.findByRole("student")) existing.put(u.getLoginId().trim(), u);
+                java.util.Set<String> allowed = new java.util.HashSet<>();
+                int added = 0, updated = 0, removed = 0, unavailable = 0;
+                for (AppUser source : users) {
+                    allowed.add(source.getLoginId());
+                    AppUser current = existing.get(source.getLoginId());
+                    if (current == null) {
+                        if (source.getPassword() == null || source.getPassword().isBlank()) {
+                            // No authorized password: create a disabled account with an unguessable credential.
+                            source.setPassword(java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID());
+                            unavailable++;
+                        }
+                        userRepo.save(source);
+                        added++;
+                    } else {
+                        current.setName(source.getName());
+                        current.setBatch(source.getBatch());
+                        current.setFacultyId(source.getFacultyId());
+                        userRepo.save(current);
+                        updated++;
+                    }
+                }
+                for (AppUser current : existing.values()) {
+                    if (!allowed.contains(current.getLoginId().trim())) {
+                        userRepo.delete(current);
+                        removed++;
+                    }
+                }
+                userRepo.flush();
+                if (userRepo.countByRole("student") != allowed.size()) throw new IllegalStateException("Student roster reconciliation failed");
+                System.out.println("[RosterSync] students=" + allowed.size() + " added=" + added + " updated=" + updated + " removed=" + removed + " credentialsUnavailable=" + unavailable);
+            });
+        } else if (empty) userRepo.saveAll(users);
         long missing = users.stream().filter(u -> userRepo.findByLoginIdIgnoreCaseAndRole(u.getLoginId(), u.getRole()).isEmpty()).count();
         System.out.println("[LoginAudit] " + path + " expected=" + users.size() + " missing=" + missing + " existing=" + (users.size() - missing));
     }
@@ -99,7 +134,7 @@ public class DataSeeder implements CommandLineRunner {
 
             if (loginId != null && name != null && role != null) {
                 users.add(new AppUser(loginId, name, role,
-                        password != null ? password : loginId,
+                        password,
                         batch, facultyId, categories));
             }
         }

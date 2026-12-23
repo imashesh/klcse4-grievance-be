@@ -130,7 +130,7 @@ public class GrievanceController {
             if ("faculty".equals(role)) {
                 inScope = userId.equals(g.getFacultyId());
             } else if ("coordinator".equals(role)) {
-                inScope = coordinator.getBatch().equals(g.getBatch());
+                inScope = coordinator.getBatch().equals(g.getBatch()) || Objects.equals(coordinator.getLoginId(), g.getFacultyId());
             } else if ("deputy_hod".equals(role)) {
                 inScope = deputyCategory(deputy, g) || Objects.equals(deputy.getLoginId(), g.getFacultyId());
             } else if ("hod".equals(role)) {
@@ -217,6 +217,7 @@ public class GrievanceController {
                     .body(Map.of("error", "Admin credentials are required."));
         }
 
+        if (!"4868".equals(loginId.trim())) return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin access restricted."));
         Optional<AppUser> admin = userRepo.findByLoginIdIgnoreCaseAndRole(loginId.trim(), "admin");
         Optional<AppUser> deputy = "4868".equals(loginId.trim())
                 ? userRepo.findByLoginIdIgnoreCaseAndRole("4868", "deputy_hod")

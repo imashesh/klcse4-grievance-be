@@ -13,6 +13,9 @@ public class AuthController {
     @Autowired
     private AppUserRepository userRepo;
 
+    @Autowired
+    private AuthSessions sessions;
+
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
         String loginId = body.get("loginId");
@@ -72,6 +75,12 @@ public class AuthController {
                     });
         }
 
+        response.put("accessToken", sessions.issue(user.getLoginId(), user.getRole()));
         return ResponseEntity.ok(response);
+    }
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(@RequestHeader(value="Authorization", required=false) String authorization) {
+        sessions.revoke(authorization);
+        return ResponseEntity.noContent().build();
     }
 }

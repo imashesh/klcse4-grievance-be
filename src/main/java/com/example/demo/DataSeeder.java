@@ -103,6 +103,22 @@ public class DataSeeder implements CommandLineRunner {
                 System.out.println("[RosterSync] students=" + allowed.size() + " added=" + added + " updated=" + updated + " removed=" + removed + " credentialsUnavailable=" + unavailable);
             });
         } else if (empty) userRepo.saveAll(users);
+        else if (path.equals("seed/admin_users.json")) {
+            // Reconcile only the explicitly registered dual-role account.
+            // Preserve existing credentials and all other staff registrations.
+            transaction.executeWithoutResult(status -> {
+                for (AppUser source : users) {
+                    if ("4868".equals(source.getLoginId()) && "admin".equals(source.getRole())
+                            && userRepo.findByLoginIdIgnoreCaseAndRole("4868", "deputy_hod").isPresent()
+                            && userRepo.findByLoginIdIgnoreCaseAndRole("4868", "admin").isEmpty()) {
+                        userRepo.saveAndFlush(source);
+                        System.out.println("[RoleReconciliation] Restored registered Admin profile for 4868");
+                    }
+                }
+                System.out.println("[RoleAudit] 4868 admin=" + userRepo.findByLoginIdIgnoreCaseAndRole("4868", "admin").isPresent()
+                        + " deputy_hod=" + userRepo.findByLoginIdIgnoreCaseAndRole("4868", "deputy_hod").isPresent());
+            });
+        }
         long missing = users.stream().filter(u -> userRepo.findByLoginIdIgnoreCaseAndRole(u.getLoginId(), u.getRole()).isEmpty()).count();
         System.out.println("[LoginAudit] " + path + " expected=" + users.size() + " missing=" + missing + " existing=" + (users.size() - missing));
     }
